@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>메이플 헬레나 패턴 연습</title>
+    <style>
+        body {
+            background-color: #1e1e1e;
+            color: #ffffff;
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            user-select: none;
+        }
+        #game-container {
+            text-align: center;
+            background: #2d2d2d;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+            width: 480px;
+            min-height: 420px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        h2 {
+            margin-top: 0;
+            color: #ffaa00;
+        }
+        .pattern-box {
+            font-size: 36px;
+            letter-spacing: 12px;
+            margin: 30px 0;
+            font-weight: bold;
+            text-transform: uppercase;
+            min-height: 50px;
+        }
+        .correct { color: #00ff00; }
+        .wrong { color: #ff3333; text-decoration: line-through; }
+        .pending { color: #ffffff; }
+        .current { border-bottom: 3px solid #ffaa00; padding-bottom: 2px; }
+        
+        #timer-bar-container {
+            width: 100%;
+            height: 12px;
+            background: #444;
+            border-radius: 6px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        #timer-bar {
+            width: 100%;
+            height: 100%;
+            background: #00ff00;
+            transition: width 0.05s linear;
+        }
+        .status-text {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #bbbbbb;
+        }
+        #result-message {
+            font-size: 22px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            min-height: 30px;
+        }
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #ffaa00;
+            color: #1e1e1e;
+            border: none;
+            border-radius: 6px;
+            transition: background-color 0.2s;
+        }
+        button:hover { background-color: #e69900; }
+        .key-hint {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #888;
+            line-height: 1.5;
+        }
+        .score-board {
+            letter-spacing: normal;
+            font-size: 24px;
+            line-height: 1.8;
+            background: #1e1e1e;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 0 auto;
+            width: 70%;
+        }
+        /* 대기 상태 스타일 */
+        .waiting { opacity: 0.5; filter: blur(1px); }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <h2>🎯 헬레나 3연속 연습 (0.3s 딜레이)</h2>
+    <div class="status-text" id="stage-text">대기 중...</div>
+    <div class="status-text" id="time-text">3.00초</div>
+    <div id="timer-bar-container"><div id="timer-bar"></div></div>
+    
+    <div class="pattern-box" id="pattern-display">QWERASDF</div>
+    
+    <div id="result-message">엔터(Enter)를 눌러서 시작하세요!</div>
+    <button onclick="startGame()">게임 시작 / 리셋</button>
+    <div class="key-hint">
+        ※ 8글자 입력 완료 시 0.3초 후 다음 패턴이 나옵니다.<br>
+        ※ 딜레이 시간 중에는 입력이 무시됩니다.
+    </div>
+</div>
+
+<script>
+    const CHARS = ['q', 'w', 'e', 'r', 'a', 's', 'd', 'f'];
+    const TIME_LIMIT = 3.0; 
+    const TOTAL_STAGES = 3; 
+    const TRANSITION_DELAY = 300; // 0.3초 딜레이
+    
+    let currentSequence = [];
+    let inputStates = []; 
+    let currentIndex = 0;
+    let currentStage = 1;
+    let successCount = 0; 
+    let hasErrorInCurrentStage = false; 
+    let correctHitsPerStage = []; 
+    
+    let timerInterval = null;
+    let timeLeft = TIME_LIMIT;
+    let isPlaying = false;
+    let isWaiting = false; // 0.3초 대기 중인지 확인
+
+    function shuffle(array) {
+        let result = [...array];
+        for (let i = result.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [result[i], result[j]] = [result[j], result[i]];
+        }
+        return result;
+    }
+
+    function renderPattern() {
+        patternDisplay.innerHTML = '';
+        currentSequence.forEach((char, index) => {
+            const span = document.createElement('span');
+            span.innerText = char;
+            
+            if (inputStates[index] === 'correct') {
+                span.className = 'correct';
+            } else if (inputStates[index] === 'wrong') {
+                span.className = 'wrong';
+            } else {
+                span.className = 'pending';
+            }
+            
+            if (index === currentIndex && isPlaying && !isWaiting) {
+                span.classList.add('current');
+            }
+            
+            patternDisplay.appendChild(span);
+        });
+    }
+
+    function startStage() {
+        isWaiting = false;
+        patternDisplay.classList.remove('waiting');
+        currentSequence = shuffle(CHARS);
+        inputStates = new Array(CHARS.length).fill(null);
+        currentIndex = 0;
+        timeLeft = TIME_LIMIT;
+        hasErrorInCurrentStage = false;
+        isPlaying = true;
+        
+        stageText.innerText = `진행 중: ${currentStage} / ${TOTAL_STAGES} 페이즈`;
+        resultMessage.innerText = "타이핑하세요!";
+        resultMessage.style.color = "#bbbbbb";
+        patternDisplay.className = "pattern-box";
+        renderPattern();
+        
+        clearInterval(timerInterval);
+        
+        timerInterval = setInterval(() => {
+            timeLeft -= 0.05;
+            timeText.innerText = Math.max(0, timeLeft).toFixed(2) + "초";
+            
+            const percentage = (timeLeft / TIME_LIMIT) * 100;
+            timerBar.style.width = percentage + "%";
+            
+            if(percentage < 30) timerBar.style.background = "#ff3333";
+            else if(percentage < 60) timerBar.style.background = "#ffaa00";
+            else timerBar.style.background = "#00ff00";
+
+            if (timeLeft <= 0) {
+                endStage(false); 
+            }
+        }, 50);
+    }
+
+    function endStage(isPerfect) {
+        clearInterval(timerInterval);
+        isPlaying = false;
+        isWaiting = true; // 대기 상태 돌입
+
+        // 결과 저장
+        let correctCount = inputStates.filter(state => state === 'correct').length;
+        correctHitsPerStage.push(correctCount);
+        if (isPerfect) successCount++;
+
+        // 화면 흐리게 처리 (다음 패턴 준비 중임을 표시)
+        patternDisplay.classList.add('waiting');
+
+        // 0.3초 후에 다음으로 넘어감
+        setTimeout(() => {
+            if (currentStage < TOTAL_STAGES) {
+                currentStage++;
+                startStage(); 
+            } else {
+                showFinalResult();
+            }
+        }, TRANSITION_DELAY);
+    }
+
+    function startGame() {
+        currentStage = 1;
+        successCount = 0;
+        correctHitsPerStage = [];
+        startStage();
+    }
+
+    function showFinalResult() {
+        isPlaying = false;
+        isWaiting = false;
+        patternDisplay.classList.remove('waiting');
+        stageText.innerText = "훈련 종료!";
+        timeText.innerText = "0.00초";
+        timerBar.style.width = "0%";
+        
+        let resultHTML = `<div class="score-board">`;
+        let totalCorrect = 0;
+
+        for(let i = 0; i < TOTAL_STAGES; i++) {
+            let count = correctHitsPerStage[i];
+            totalCorrect += count;
+            let color = count === 8 ? '#00ff00' : (count >= 4 ? '#ffaa00' : '#ff3333');
+            resultHTML += `<div>${i + 1}페이즈 : <span style="color: ${color}; font-weight: bold;">${count} / 8</span></div>`;
+        }
+        resultHTML += `</div>`;
+        
+        patternDisplay.innerHTML = resultHTML;
+        patternDisplay.classList.remove('pattern-box'); 
+        
+        if (successCount === TOTAL_STAGES) {
+            resultMessage.innerText = `🏆 완벽! 헬레나 솔격 가능 피지컬!`;
+            resultMessage.style.color = "#00ff00";
+        } else if (totalCorrect >= 20) {
+            resultMessage.innerText = `🔥 훌륭합니다! 실전에서도 이대로만 하세요!`;
+            resultMessage.style.color = "#ffaa00";
+        } else {
+            resultMessage.innerText = `💦 분발하세요! 뇌정지는 죽음뿐입니다!`;
+            resultMessage.style.color = "#ff3333";
+        }
+    }
+
+    const patternDisplay = document.getElementById('pattern-display');
+    const timeText = document.getElementById('time-text');
+    const timerBar = document.getElementById('timer-bar');
+    const stageText = document.getElementById('stage-text');
+    const resultMessage = document.getElementById('result-message');
+
+    document.addEventListener('keydown', (e) => {
+        // 대기 중이거나 이미 끝난 경우 입력 무시
+        if (isWaiting) return;
+        if (!isPlaying) {
+            if (e.key === 'Enter') startGame();
+            return;
+        }
+
+        const pressedKey = e.key.toLowerCase();
+        if (!CHARS.includes(pressedKey)) return;
+
+        if (pressedKey === currentSequence[currentIndex]) {
+            inputStates[currentIndex] = 'correct';
+        } else {
+            inputStates[currentIndex] = 'wrong';
+            hasErrorInCurrentStage = true; 
+        }
+
+        currentIndex++;
+        renderPattern();
+
+        if (currentIndex === CHARS.length) {
+            endStage(!hasErrorInCurrentStage); 
+        }
+    });
+</script>
+</body>
+</html>
